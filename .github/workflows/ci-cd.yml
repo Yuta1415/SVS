@@ -113,9 +113,12 @@ jobs:
     needs: [build]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      RAILWAY_DEPLOY_WEBHOOK: ${{ secrets.RAILWAY_DEPLOY_WEBHOOK }}
     steps:
       - name: Trigger Deployment
-        # Example for Railway: Uses a Deploy Webhook
-        # Replace RAILWAY_DEPLOY_WEBHOOK with your actual secret in GitHub Secrets
+        # Optional: skipped when the repository has no deploy webhook secret.
+        # Set RAILWAY_DEPLOY_WEBHOOK in Settings -> Secrets -> Actions to enable.
+        if: env.RAILWAY_DEPLOY_WEBHOOK != ''
         run: |
-          curl -X POST ${{ secrets.RAILWAY_DEPLOY_WEBHOOK }}
+          curl --fail --silent --show-error --request POST "$RAILWAY_DEPLOY_WEBHOOK"
