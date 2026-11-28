@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from ..api.deps import get_local_user
+from ..api.deps import get_local_user, require_auth
 from ..database import get_db
 from ..models.finding import Finding
 from ..models.project import Project
@@ -9,7 +9,11 @@ from ..models.scan import Scan
 from ..models.user import User
 from ..schemas.project import ProjectCreate, ProjectOut
 
-router = APIRouter(prefix="/projects", tags=["projects"])
+router = APIRouter(
+    prefix="/projects",
+    tags=["projects"],
+    dependencies=[Depends(require_auth)],
+)
 
 @router.post("/", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
 async def create_project(

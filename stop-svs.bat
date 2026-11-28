@@ -15,6 +15,7 @@ docker image prune -f
 
 echo.
 echo [done] Cleanup complete.
-echo To restart: run-svs.bat
+echo To restart the Docker stack: start.bat
+echo To run locally instead: run-svs.bat
 
 endlocal

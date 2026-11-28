@@ -140,23 +140,24 @@ export const ScanReportView: React.FC<ScanReportViewProps> = ({
             <Download className="h-3.5 w-3.5" />
             Export JSON Report
           </button>
-          <a
+          <button
             id="btn-export-pdf"
-            href={api.exportUrl(Number(scan.id))}
+            type="button"
+            onClick={() => { void api.downloadPdf(Number(scan.id)).catch((e) => alert(e.message)); }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
           >
             <Download className="h-3.5 w-3.5" />
             Server PDF Report
-          </a>
-          <a
+          </button>
+          <button
             id="btn-export-sarif"
-            href={api.sarifUrl(Number(scan.id))}
-            download
+            type="button"
+            onClick={() => { void api.downloadSarif(Number(scan.id)).catch((e) => alert(e.message)); }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
           >
             <Download className="h-3.5 w-3.5" />
             Export SARIF
-          </a>
+          </button>
         </div>
       </div>
 

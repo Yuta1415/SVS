@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 
-from ..api.deps import get_local_user
+from ..api.deps import get_local_user, require_auth
 from ..database import get_db
 from ..engine.ingestion import ingestion_service
 from ..engine.reporting import ReportService
@@ -26,7 +26,11 @@ from ..models.scan import Scan
 from ..models.user import User
 from ..schemas.scan import ScanOut
 
-router = APIRouter(prefix="/scans", tags=["scans"])
+router = APIRouter(
+    prefix="/scans",
+    tags=["scans"],
+    dependencies=[Depends(require_auth)],
+)
 report_service = ReportService()
 
 # ponytail: tool is derived from vulnerability_type rather than stored as a
