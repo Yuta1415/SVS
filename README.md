@@ -60,7 +60,7 @@ the local-only deployment acceptable.
 
 **Honest about exposures.** The trade-offs are documented rather than hidden:
 scanner tools run with the backend user's host permissions, SQLite stores data
-in a local file, and there is no auth. This is for localhost use only.
+in a local file by default, and there is no auth. This is for localhost use only.
 
 **Boring code that someone can decode at 3am.** The codebase deliberately
 avoids abstractions it does not need: one scanner base class, one normalizer,
@@ -79,7 +79,7 @@ Everything SVS uses, with the versions actually pinned in the repo.
 | API | FastAPI | 0.115.0 | REST API, Pydantic request/response models |
 | ASGI server | uvicorn | 0.35.0 | Serves the API on `:8000` |
 | ORM | SQLAlchemy | 2.0.32 | Models, sessions, schema creation |
-| Database | SQLite | built in | Local `svs.db` file |
+| Database | SQLite (PostgreSQL optional) | built in | Local `svs.db` by default; `DATABASE_URL` selects PostgreSQL |
 | Validation | pydantic / pydantic-settings | 2.11.7 / 2.10.1 | Schemas and typed config from `.env` |
 | Multipart | python-multipart | 0.0.9 | `.zip` upload parsing |
 | Git | Git CLI | host executable | Clones repositories with an explicit timeout |
@@ -158,9 +158,10 @@ that can only find nothing:
   `.template.json` or any `Dockerfile*`, skipping `.git`. A pure-Python repo
   pays nothing.
 
-Scan sources are unpacked under the operating system's temporary directory
-and removed when the background task finishes. Gitleaks writes a temporary
-report there; npm may generate a lockfile with install scripts disabled.
+Scan sources are unpacked under `backend/uploads/scan_<id>` (override with
+`UPLOAD_DIR`) and removed when the background task finishes. Gitleaks writes a
+temporary report there; npm may generate a lockfile with install scripts
+disabled.
 
 ## The scan pipeline, step by step
 
@@ -176,7 +177,8 @@ report there; npm may generate a lockfile with install scripts disabled.
      compression ratio above 100:1, is rejected. Invalid or rejected archives
      delete their pending scan row and temporary directory before returning.
      The upload is read only up to the configured cap plus one byte.
-   - The target lands at `/tmp/svs_uploads/scan_<id>`.
+   - The target lands at `backend/uploads/scan_<id>` by default; Docker sets
+     `UPLOAD_DIR=/tmp/svs_uploads` so API and worker share one path.
 
 2. **Dispatch.** `run_security_scan(scan_id, project_id)` submits work to the
    local thread pool. The HTTP request returns `scan_id` immediately.
@@ -394,12 +396,13 @@ reference only.
 
 Deliberate, and defensible for a localhost tool:
 
-- **No authentication.** Single-user instance; one `local` operator row.
+- **No authentication by default.** Single-user localhost instance; one `local`
+  operator row. Set `API_TOKEN` before exposing it through a tunnel.
 - **Host-executed scanners.** Tools run as the backend user's account and
   receive access to the local source directory. Do not expose the API or use
   it to process untrusted repositories on a shared host.
-- **SQLite storage.** The database is a local file in the backend working
-  directory.
+- **SQLite storage by default.** The database is a local file in the backend
+  working directory; `DATABASE_URL` can point at PostgreSQL instead.
 - **Scanner network access.** Semgrep and dependency auditors need network for
   rules/advisory data; local scanner execution does not provide container
   network isolation.
@@ -425,6 +428,48 @@ Present in the code but **not currently wired up**:
   `core/rate_limit.py` (5 scans/hour, backed by Redis), but no
   endpoint imports or calls it. Do not assume a scan will be refused for
   exceeding the limit.
+
+### Optional API token
+
+Local runs are unauthenticated by design. Before exposing SVS through
+Cloudflare Tunnel, a reverse proxy, or a shared network, set a token in `.env`:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+```dotenv
+API_TOKEN=the-generated-value
+```
+
+Restart the backend. Every `/projects` and `/scans` endpoint then requires
+either header:
+
+```http
+Authorization: Bearer <token>
+X-API-Token: <token>
+```
+
+`/health`, `/`, and the static frontend stay open. The UI prompts for the token
+and keeps it in `sessionStorage` for the tab. PDF/SARIF downloads use `fetch`
+so they carry the same header.
+
+## Important limits
+
+- **Static analysis only.** SVS reads source; it does not execute the target.
+- **No live system scan.** No SSH, port scan, OS patch check, or running
+  service inspection.
+- **No DAST.** It cannot test a running web app for runtime vulnerabilities.
+- **No container image build.** Trivy scans files, not images built from them.
+- **False positives are possible.** Use the triage statuses (`resolved`,
+  `false_positive`, `accepted`) rather than treating every row as confirmed.
+- **Needs internet** for Semgrep rules and dependency advisories. Gitleaks runs
+  offline.
+- **Auth is opt-in.** Default is no auth. Do not expose publicly without
+  `API_TOKEN` plus Cloudflare Access.
+
+For live-host or OS scanning, use a dedicated tool such as Trivy (`trivy rootfs /`)
+or OpenVAS/Nessus. SVS is not a replacement for them.
 
 ## Screenshots
 
@@ -567,9 +612,9 @@ python -m app.engine.ingestion    # zip-bomb rejection
   is deleted once read because it carries the matched secrets in cleartext.
 - **Deleting a scan or project** clears findings first because the foreign
   keys have no `ON DELETE CASCADE`; without this both endpoints used to 500.
-- **The worker and the scanners must agree on the real path**
-  `/tmp/svs_uploads`, which is why it is a host bind rather than a named
-  volume.
+- **The API and worker must agree on `UPLOAD_DIR`.** Local runs use
+  `backend/uploads`; compose sets both containers to `/tmp/svs_uploads`, which
+  is a host bind rather than a named volume.
 - **ZIP uploads only.** The UI and API both accept `.zip` archives; tarballs
   are not supported.
 - **Branch and tag selection applies only to Git scans.** Leave it blank to

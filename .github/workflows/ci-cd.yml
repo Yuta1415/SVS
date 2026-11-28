@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-            - name: Lint Python
+      - name: Lint Python
         if: matrix.lang == 'python'
         run: |
           pip install ruff
@@ -31,7 +31,7 @@ jobs:
         run: |
           cd frontend
           npm install
-          npm run lint || npx eslint .
+          npm run lint
 
   test:
     name: Run Tests

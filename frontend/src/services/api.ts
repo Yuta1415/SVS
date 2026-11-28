@@ -6,6 +6,38 @@
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
 
+// The token lives in sessionStorage, not the bundle: a build-time VITE_ var
+// would ship the secret to every browser that loads the page.
+const TOKEN_KEY = 'svs_api_token';
+
+export function getApiToken(): string {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setApiToken(token: string): void {
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage disabled, request will surface the 401 */
+  }
+}
+
+function withAuth(headers?: HeadersInit): Headers {
+  const merged = new Headers(headers);
+  const token = getApiToken();
+  if (token) merged.set('Authorization', `Bearer ${token}`);
+  return merged;
+}
+
+function authRequired(): void {
+  window.dispatchEvent(new CustomEvent('svs:auth-required'));
+}
+
 export interface ScanRow {
   id: number;
   project_id: number;
@@ -57,7 +89,8 @@ export interface DispatchResult {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(API_BASE_URL + path, init);
+  const res = await fetch(API_BASE_URL + path, { ...init, headers: withAuth(init.headers) });
+  if (res.status === 401) authRequired();
   if (!res.ok) {
     // FastAPI errors are {"detail": "..."}; anything else falls back to the
     // status text so the caller still gets a usable message.
@@ -72,6 +105,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+async function download(path: string, filename: string): Promise<void> {
+  const res = await fetch(API_BASE_URL + path, { headers: withAuth() });
+  if (res.status === 401) authRequired();
+  if (!res.ok) {
+    throw new Error(`Download failed: ${res.status} ${res.statusText}`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 function json(body: unknown): RequestInit {
@@ -111,8 +161,8 @@ export const api = {
       `/scans/${scanId}/findings/${findingId}`,
       { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ triage: status }) },
     ),
-  // A plain anchor href is enough: the endpoint needs no auth and returns a PDF.
-  exportUrl: (id: number) => `${API_BASE_URL}/scans/${id}/export`,
-  // SARIF is the machine-readable counterpart to the PDF, for CI and IDE import.
-  sarifUrl: (id: number) => `${API_BASE_URL}/scans/${id}/export/sarif`,
+  // Downloads go through fetch so the Authorization header is sent; a plain
+  // anchor href cannot carry auth when the API token is enabled.
+  downloadPdf: (id: number) => download(`/scans/${id}/export`, `scan_report_${id}.pdf`),
+  downloadSarif: (id: number) => download(`/scans/${id}/export/sarif`, `scan_${id}.sarif`),
 };

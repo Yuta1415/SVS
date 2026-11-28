@@ -1,3 +1,4 @@
+import html
 from typing import Any
 
 from xhtml2pdf import pisa
@@ -45,7 +46,7 @@ class ReportService:
         <body>
             <div class="header">
                 <h1>Security Vulnerability Scan Report</h1>
-                <p>Project Audit Results &mdash; {project_name}</p>
+                <p>Project Audit Results &mdash; {html.escape(str(project_name))}</p>
             </div>
 
             <div class="score-box">
@@ -66,12 +67,12 @@ class ReportService:
 
             <h3>Detailed Findings</h3>
             {"".join([
-                f'<div class="finding {f["severity"].lower()}">'
-                f'<b>{f["severity"]}</b>: {f["desc"]}<br/>'
-                f'File: {f["file_path"]} (Line {f["line"]}) '
-                f'<span class="triage">| Triage: {f.get("triage", "open").replace("_", " ")}'
-                f'{" | " + f["cwe"] if f.get("cwe") else ""}</span>'
-                f'<div class="fix"><b>Remediation:</b> {f.get("remediation", "No remediation guidance recorded.")}</div>'
+                f'<div class="finding {html.escape(str(f["severity"]).lower())}">'
+                f'<b>{html.escape(str(f["severity"]))}</b>: {html.escape(str(f["desc"]))}<br/>'
+                f'File: {html.escape(str(f["file_path"]))} (Line {html.escape(str(f["line"]))}) '
+                f'<span class="triage">| Triage: {html.escape((f.get("triage") or "open").replace("_", " "))}'
+                f'{" | " + html.escape(str(f["cwe"])) if f.get("cwe") else ""}</span>'
+                f'<div class="fix"><b>Remediation:</b> {html.escape(str(f.get("remediation") or "No remediation guidance recorded."))}</div>'
                 f'</div>'
                 for f in findings
             ])}

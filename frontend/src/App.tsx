@@ -3,7 +3,7 @@ import { Navbar } from './components/Navbar';
 import { DashboardView } from './components/DashboardView';
 import { IngestScanView } from './components/IngestScanView';
 import { ScanReportView } from './components/ScanReportView';
-import { api, ProjectRow } from './services/api';
+import { api, getApiToken, ProjectRow, setApiToken } from './services/api';
 import { enrichScan, mapScanRow } from './services/adapter';
 import { FindingStatus, Scan } from './types';
 
@@ -16,6 +16,9 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeScanId, setActiveScanId] = useState<string>('');
+  const [authRequired, setAuthRequired] = useState(false);
+  const [tokenInput, setTokenInput] = useState(getApiToken());
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const activeScan = scans.find(s => s.id === activeScanId) || scans[0];
 
@@ -30,6 +33,35 @@ export default function App() {
     loadScans().catch((e) => setLoadError(e.message ?? 'Failed to reach the SVS API.'))
       .finally(() => setLoading(false));
   }, [loadScans]);
+
+  // The API answers 401 when API_TOKEN is configured. Show the token form
+  // instead of leaving a wall of failed requests.
+  useEffect(() => {
+    const handler = () => setAuthRequired(true);
+    window.addEventListener('svs:auth-required', handler);
+    return () => window.removeEventListener('svs:auth-required', handler);
+  }, []);
+
+  const handleTokenSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = tokenInput.trim();
+    if (!value) {
+      setAuthError('Enter the API token.');
+      return;
+    }
+    setApiToken(value);
+    setAuthError(null);
+    setLoading(true);
+    try {
+      await loadScans();
+      setAuthRequired(false);
+    } catch {
+      setApiToken('');
+      setAuthError('Token rejected. Check API_TOKEN in the backend .env.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // A queued scan is worked by the local thread pool, so the dashboard keeps
   // asking until the row reports a terminal status.
@@ -99,6 +131,33 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
+      {authRequired && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-4">
+          <form onSubmit={handleTokenSubmit} className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+            <h1 className="text-lg font-bold text-slate-100">API token required</h1>
+            <p className="mt-2 text-sm text-slate-400">
+              This SVS instance has <code className="text-slate-300">API_TOKEN</code> enabled.
+              Paste the token from the backend <code className="text-slate-300">.env</code>.
+            </p>
+            <input
+              type="password"
+              autoFocus
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              className="mt-4 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-cyan-500"
+              placeholder="API token"
+            />
+            {authError && <p className="mt-2 text-sm text-rose-300">{authError}</p>}
+            <button
+              type="submit"
+              className="mt-4 w-full rounded-xl bg-cyan-600 px-3 py-2 text-sm font-semibold text-white hover:bg-cyan-500"
+            >
+              Unlock
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Top Sticky Navigation */}
       <Navbar
         activeTab={activeTab}

@@ -17,10 +17,16 @@ if config.config_file_name is not None:
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from app.core.config import settings
 from app.models.base import Base
 from app.models import user, project, scan, finding  # noqa: F401
 
 target_metadata = Base.metadata
+
+# alembic.ini only carries the local SQLite default. The application setting is
+# authoritative so a Docker/PostgreSQL deployment migrates the same database the
+# API and worker connect to.
+DATABASE_URL = settings.DATABASE_URL
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -40,9 +46,8 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=DATABASE_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -59,8 +64,12 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
+    # Inject the URL as a dict instead of via config.set_main_option so a
+    # password containing "%" is not interpreted by ConfigParser.
+    section = config.get_section(config.config_ini_section, {})
+    section["sqlalchemy.url"] = DATABASE_URL
     connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
+        section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
